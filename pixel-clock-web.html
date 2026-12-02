@@ -459,6 +459,7 @@ function renderState(d) {
   document.getElementById('st-temp').textContent = Number(d.temp).toFixed(1) + ' °C';
   document.getElementById('st-humi').textContent = '濕度 ' + Math.round(d.humidity) + '%';
   document.getElementById('st-net').textContent = '裝置 IP: ' + d.ip + '  |  WiFi: ' + d.rssi + ' dBm';
+  document.getElementById('st-net').textContent = 'WiFi: ' + (d.ssid || '--') + ' (' + d.rssi + ' dBm)  |  IP: ' + d.ip;
 
   const btnP = document.getElementById('btn-power');
   btnP.textContent = d.power ? '開啟中' : '已關閉';
