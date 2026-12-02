@@ -131,7 +131,14 @@
     font-size: 0.88rem; opacity: 0; pointer-events: none; transition: opacity 0.25s;
   }
   .toast.show { opacity: 1; }
-  footer { text-align: center; font-size: 0.78rem; color: var(--muted); padding-bottom: 12px; }
+  footer { text-align: center; font-size: 0.78rem; color: var(--muted); padding-bottom: 12px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .ap-link {
+    display: inline-block; padding: 7px 14px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--card-border);
+    color: var(--accent); text-decoration: none; font-size: 0.84rem; font-weight: 600;
+  }
+  .ap-link:hover { border-color: var(--accent); }
+  .divider { border: none; border-top: 1px solid var(--card-border); margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -166,6 +173,13 @@
       </div>
     </div>
     <button class="primary" onclick="saveMqttConfig()">儲存並重新連線</button>
+    <hr class="divider">
+    <div class="card-title">🚀 遠端韌體更新 (HTTPS OTA)</div>
+    <div>
+      <label class="field-label">韌體 .bin 檔案網址（例如 GitHub Releases 連結）</label>
+      <input type="text" id="inp-ota-url" placeholder="https://.../pixel_clock.ino.bin">
+    </div>
+    <button onclick="triggerOta()">開始遠端更新韌體</button>
   </div>
 
   <div class="status-bar">
@@ -283,6 +297,10 @@
       <button class="btn-sm" onclick="canvasAction('clear')">🗑️ 清空</button>
       <button class="btn-sm" onclick="canvasAction('sync')">🔄 同步</button>
     </div>
+    <div class="row">
+      <input type="text" id="inp-text2px" maxlength="10" placeholder="輸入中文/英文轉像素（如 早安、HI）" onkeydown="if(event.key==='Enter')pushTextFrame()">
+      <button class="primary" onclick="pushTextFrame()">推送</button>
+    </div>
   </div>
 
   <div class="card">
@@ -331,7 +349,11 @@
     </div>
   </div>
 
-  <footer id="st-net">等待 ESP32 回報狀態...</footer>
+  <footer>
+    <span id="st-net">等待 ESP32 回報狀態...</span>
+    <a class="ap-link" href="http://192.168.4.1" target="_blank">📶 斷網配網頁（192.168.4.1）</a>
+    <span>斷網時請先將手機連上 WiFi「PixelClock-Setup」再點上方按鈕</span>
+  </footer>
 </div>
 
 <div class="toast" id="toast">已發送指令</div>
@@ -720,6 +742,47 @@ function canvasAction(cmd) {
   const col = document.getElementById('col-brush').value;
   client.publish(topic('canvas/action'), JSON.stringify({ cmd, c: col }));
   if (cmd !== 'sync') showToast('畫板已更新');
+}
+
+function pushTextFrame() {
+  if (!client || !client.connected) { showToast('尚未連上雲端'); return; }
+  const txt = document.getElementById('inp-text2px').value.trim();
+  if (!txt) return;
+  const brush = document.getElementById('col-brush').value.replace('#', '').toUpperCase();
+  const cv = document.createElement('canvas');
+  cv.width = 32; cv.height = 8;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 32, 8);
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 8px "Noto Sans TC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, 16, 4.5, 32);
+  const img = ctx.getImageData(0, 0, 32, 8).data;
+  let hex = '';
+  const arr = [];
+  for (let i = 0; i < 256; i++) {
+    const on = img[i * 4] > 90;
+    const c = on ? brush : '000000';
+    hex += c;
+    arr.push(c);
+  }
+  renderCanvasArray(arr);
+  client.publish(topic('canvas/frame'), hex);
+  showToast('已推送像素畫面！');
+}
+
+function triggerOta() {
+  if (!client || !client.connected) { showToast('尚未連上雲端'); return; }
+  const url = document.getElementById('inp-ota-url').value.trim();
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    showToast('請輸入有效的 .bin 網址');
+    return;
+  }
+  if (!confirm('確定要讓 ESP32 從此網址下載並更新韌體嗎？\n' + url)) return;
+  client.publish(topic('ota'), JSON.stringify({ url }));
+  showToast('已發送 OTA 更新指令，ESP32 更新後會自動重啟');
 }
 
 // 初始化表單與連線
