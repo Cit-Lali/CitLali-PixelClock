@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Pixel Clock 遠端遙控器 (MQTT)</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-hover: #0ea5e9;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 16px;
+    display: flex;
+    justify-content: center;
+  }
+  .container { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }
+  header { text-align: center; padding: 6px 0 2px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  header h1 { font-size: 1.4rem; letter-spacing: 0.5px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.8rem; padding: 4px 12px; border-radius: 999px;
+    background: var(--card); border: 1px solid var(--card-border); color: var(--muted);
+    cursor: pointer;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+  .dot.ok { background: var(--success); }
+  .dot.wait { background: var(--warn); }
+  .status-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 14px; padding: 14px 16px;
+  }
+  .clock-readout { font-size: 1.55rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .sub-info { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+  .weather-box { text-align: right; }
+  .weather-temp { font-size: 1.35rem; font-weight: 700; }
+  .card {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card-title { font-size: 0.9rem; font-weight: 600; color: var(--muted); letter-spacing: 0.5px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .btn-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .hidden { display: none !important; }
+  button {
+    border: 1px solid var(--card-border); background: #0f172a; color: var(--text);
+    padding: 10px 12px; border-radius: 10px; font-size: 0.95rem; font-weight: 600;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  button:hover { border-color: var(--accent); }
+  button.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  button.power-on { background: var(--success); color: #052e16; border-color: var(--success); min-width: 92px; }
+  button.power-off { background: var(--danger); color: #fff; border-color: var(--danger); min-width: 92px; }
+  button.primary { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  button.primary:hover { background: var(--accent-hover); }
+  button.btn-sm { padding: 5px 10px; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+  button.btn-sm:hover { color: var(--text); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  input[type="text"], input[type="password"], select {
+    flex: 1; width: 100%; background: #0f172a; color: var(--text); border: 1px solid var(--card-border);
+    border-radius: 10px; padding: 9px 12px; font-size: 0.92rem; outline: none;
+  }
+  input[type="text"]:focus, input[type="password"]:focus, select:focus { border-color: var(--accent); }
+  input[type="color"] {
+    width: 44px; height: 32px; border: none; border-radius: 8px;
+    background: transparent; cursor: pointer;
+  }
+  .color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .color-item {
+    background: #0f172a; border: 1px solid var(--card-border); border-radius: 10px;
+    padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+    font-size: 0.85rem; color: var(--muted);
+  }
+  .switch { position: relative; display: inline-block; width: 48px; height: 26px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #334155;
+    border-radius: 26px; transition: 0.2s;
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px;
+    background: white; border-radius: 50%; transition: 0.2s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(22px); }
+  .canvas-wrap {
+    overflow-x: auto; padding: 6px; background: #020617;
+    border: 1px solid var(--card-border); border-radius: 10px;
+  }
+  .pixel-grid {
+    display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px;
+    min-width: 340px; touch-action: none; user-select: none;
+  }
+  .px-cell {
+    aspect-ratio: 1 / 1; background: #111827; border-radius: 2px; cursor: crosshair;
+  }
+  .tool-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .emoji-bar { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 8px; align-items: center; }
+  .emoji-btn { padding: 8px 0; font-size: 1.2rem; text-align: center; }
+  .em-editor {
+    background: #0f172a; border: 1px solid var(--card-border); border-radius: 12px;
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .em-grid {
+    display: grid; grid-template-columns: repeat(7, 28px); gap: 4px;
+    justify-content: center; touch-action: none; user-select: none;
+  }
+  .em-cell {
+    width: 28px; height: 28px; border-radius: 5px; background: #1e293b;
+    border: 1px solid #334155; cursor: pointer;
+  }
+  .field-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: block; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #334155; color: #fff; padding: 8px 18px; border-radius: 999px;
+    font-size: 0.88rem; opacity: 0; pointer-events: none; transition: opacity 0.25s;
+  }
+  .toast.show { opacity: 1; }
+  footer { text-align: center; font-size: 0.78rem; color: var(--muted); padding-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🌐 Pixel Clock 遠端遙控器</h1>
+    <div class="badge" onclick="toggleMqttSettings()">
+      <span class="dot wait" id="conn-dot"></span>
+      <span id="conn-text">正在連線雲端...</span>
+      <span style="margin-left:4px;">⚙️</span>
+    </div>
+  </header>
+
+  <div class="card hidden" id="card-mqtt">
+    <div class="card-title">⚙️ MQTT 雲端連線設定</div>
+    <div>
+      <label class="field-label">頻道密鑰（需與 ESP32 的 MQTT_CHANNEL 一致）</label>
+      <input type="text" id="cfg-channel" placeholder="pixelclock_my_secret_2026">
+    </div>
+    <div>
+      <label class="field-label">Broker WebSocket 網址</label>
+      <input type="text" id="cfg-url" placeholder="wss://broker.emqx.io:8084/mqtt">
+    </div>
+    <div class="row">
+      <div style="flex:1;">
+        <label class="field-label">帳號（公開 Broker 留空）</label>
+        <input type="text" id="cfg-user" placeholder="選填">
+      </div>
+      <div style="flex:1;">
+        <label class="field-label">密碼</label>
+        <input type="password" id="cfg-pass" placeholder="選填">
+      </div>
+    </div>
+    <button class="primary" onclick="saveMqttConfig()">儲存並重新連線</button>
+  </div>
+
+  <div class="status-bar">
+    <div>
+      <div class="clock-readout" id="st-time">--:--:--</div>
+      <div class="sub-info" id="st-date">----/--/--</div>
+    </div>
+    <div class="weather-box">
+      <div class="weather-temp" id="st-temp">--.- °C</div>
+      <div class="sub-info" id="st-humi">濕度 --%</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">💬 發送跑馬燈訊息（螢幕顯示 10 秒）</div>
+    <div class="row">
+      <input type="text" id="inp-msg" maxlength="40" placeholder="輸入英文/數字或點下方表情..." onkeydown="if(event.key==='Enter')sendQuickMsg()">
+      <input type="color" id="col-msg" value="#00e5ff" title="文字顏色">
+      <button class="primary" onclick="sendQuickMsg()">發送</button>
+    </div>
+    <div class="emoji-bar">
+      <button class="emoji-btn" onclick="addEmoji('🩵')">🩵</button>
+      <button class="emoji-btn" onclick="addEmoji('💗')">💗</button>
+      <button class="emoji-btn" onclick="addEmoji('😽')">😽</button>
+      <button class="btn-sm" style="padding:10px 12px;" onclick="toggleEmojiEditor()">✏️ 自訂</button>
+    </div>
+    <div class="em-editor hidden" id="em-editor">
+      <div class="row">
+        <div class="tool-row">
+          <button class="btn-sm active" id="em-tab-0" onclick="selectEmojiSlot(0)">🩵</button>
+          <button class="btn-sm" id="em-tab-1" onclick="selectEmojiSlot(1)">💗</button>
+          <button class="btn-sm" id="em-tab-2" onclick="selectEmojiSlot(2)">😽</button>
+        </div>
+        <input type="color" id="col-em-edit" value="#38bdf8" onchange="updateEmojiEditColor(this.value)">
+      </div>
+      <div class="em-grid" id="em-grid"></div>
+      <div class="row">
+        <button class="btn-sm" onclick="clearEmojiEditor()">🗑️ 清空</button>
+        <button class="primary" style="padding:7px 14px;font-size:0.86rem;" onclick="saveCustomEmoji()">💾 儲存到時鐘</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">電源與顯示模式</div>
+    <div class="row">
+      <span>螢幕電源</span>
+      <button id="btn-power" class="power-on" onclick="togglePower()">開啟中</button>
+    </div>
+    <div class="row">
+      <span>自動輪播</span>
+      <label class="switch">
+        <input type="checkbox" id="chk-auto" onchange="setAutoCycle(this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="btn-group">
+      <button id="mode-0" onclick="setMode(0)">📅 日期</button>
+      <button id="mode-1" onclick="setMode(1)">🕒 時間</button>
+      <button id="mode-2" onclick="setMode(2)">🌤️ 天氣</button>
+    </div>
+    <div class="card-title" style="margin-top:4px;">趣味特效與互動模式</div>
+    <div class="btn-group">
+      <button id="mode-3" onclick="setMode(3)">🌈 彩虹</button>
+      <button id="mode-4" onclick="setMode(4)">💻 代碼雨</button>
+      <button id="mode-5" onclick="setMode(5)">🔥 火焰</button>
+      <button id="mode-6" onclick="setMode(6)">🎵 頻譜</button>
+      <button id="mode-7" onclick="setMode(7)">📢 跑馬燈</button>
+      <button id="mode-8" onclick="setMode(8)">🎨 畫板</button>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:6px;">
+        <span>輪播間隔</span>
+        <span id="val-cycle">5 秒</span>
+      </div>
+      <input type="range" id="rng-cycle" min="2" max="30" value="5"
+             oninput="document.getElementById('val-cycle').textContent=this.value+' 秒'"
+             onchange="publishCmd({cycleSec: Number(this.value)})">
+    </div>
+  </div>
+
+  <div class="card hidden" id="card-marquee">
+    <div class="card-title">📢 跑馬燈設定（英文 / 數字 / 符號）</div>
+    <div class="row">
+      <input type="text" id="inp-marquee" maxlength="40" placeholder="例如 HELLO WORLD!">
+      <input type="color" id="col-marquee" value="#00e5ff" onchange="applyMarquee()">
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:6px;">
+        <span>捲動速度（數值越大越慢）</span>
+        <span id="val-mspeed">130 ms</span>
+      </div>
+      <input type="range" id="rng-mspeed" min="40" max="300" value="130"
+             oninput="document.getElementById('val-mspeed').textContent=this.value+' ms'"
+             onchange="applyMarquee()">
+    </div>
+    <button class="primary" onclick="applyMarquee()">套用跑馬燈文字</button>
+  </div>
+
+  <div class="card hidden" id="card-canvas">
+    <div class="row">
+      <div class="card-title">🎨 32×8 遠端即時像素畫板</div>
+      <div class="row" style="gap:6px;">
+        <input type="color" id="col-brush" value="#38bdf8" title="畫筆顏色">
+        <button class="btn-sm" id="btn-eraser" onclick="toggleEraser()">🧹 橡皮擦</button>
+      </div>
+    </div>
+    <div class="canvas-wrap">
+      <div class="pixel-grid" id="pixel-grid"></div>
+    </div>
+    <div class="tool-row">
+      <button class="btn-sm" onclick="canvasAction('heart')">❤️ 愛心</button>
+      <button class="btn-sm" onclick="canvasAction('invader')">👾 侵略者</button>
+      <button class="btn-sm" onclick="canvasAction('fill')">🪣 填滿</button>
+      <button class="btn-sm" onclick="canvasAction('clear')">🗑️ 清空</button>
+      <button class="btn-sm" onclick="canvasAction('sync')">🔄 同步</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="card-title">亮度與顏色</div>
+      <button class="btn-sm" onclick="resetVisual()">↺ 回復預設</button>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:6px;">
+        <span>LED 亮度（1 ~ 50）</span>
+        <span id="val-bright">3</span>
+      </div>
+      <input type="range" id="rng-bright" min="1" max="50" value="3"
+             oninput="document.getElementById('val-bright').textContent=this.value"
+             onchange="publishCmd({brightness: Number(this.value)})">
+    </div>
+    <div class="color-grid">
+      <label class="color-item">
+        <span>日期顏色</span>
+        <input type="color" id="col-day" value="#009dff" oninput="markColorDirty()" onchange="applyColors()">
+      </label>
+      <label class="color-item">
+        <span>時間顏色</span>
+        <input type="color" id="col-time" value="#f00078" oninput="markColorDirty()" onchange="applyColors()">
+      </label>
+      <label class="color-item">
+        <span>天氣顏色</span>
+        <input type="color" id="col-weather" value="#ff57ab" oninput="markColorDirty()" onchange="applyColors()">
+      </label>
+    </div>
+    <button class="primary" onclick="applyColors()">套用顏色</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">天氣城市設定</div>
+    <select id="sel-city" onchange="onCitySelect(this.value)">
+      <option value="Songwu,TW">🇹🇼 中壢 宋屋 (Songwu,TW)</option>
+      <option value="Taipei,TW">🇹🇼 台北 (Taipei,TW)</option>
+      <option value="Hong Kong,HK">🇭🇰 香港 (Hong Kong,HK)</option>
+      <option value="Seoul,KR">🇰🇷 韓國 首爾 (Seoul,KR)</option>
+      <option value="__custom__">✏️ 自行輸入其他城市...</option>
+    </select>
+    <div class="row">
+      <input type="text" id="inp-city" placeholder="例如 Tokyo,JP 或 New York,US" onkeydown="if(event.key==='Enter')updateCity()">
+      <button class="primary" onclick="updateCity()">更新</button>
+    </div>
+  </div>
+
+  <footer id="st-net">等待 ESP32 回報狀態...</footer>
+</div>
+
+<div class="toast" id="toast">已發送指令</div>
+
+<script>
+const urlParams = new URLSearchParams(location.search);
+let cfg = {
+  channel: urlParams.get('channel') || localStorage.getItem('pc_channel') || 'pixelclock_my_secret_2026',
+  url: localStorage.getItem('pc_url') || 'wss://broker.emqx.io:8084/mqtt',
+  user: localStorage.getItem('pc_user') || '',
+  pass: localStorage.getItem('pc_pass') || ''
+};
+
+let client = null;
+let state = { power: true, autoCycle: true, mode: 0 };
+
+function topic(suffix) {
+  return 'pixelclock/' + cfg.channel + '/' + suffix;
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+function setConnBadge(status, text) {
+  const dot = document.getElementById('conn-dot');
+  dot.className = 'dot' + (status === 'ok' ? ' ok' : status === 'wait' ? ' wait' : '');
+  document.getElementById('conn-text').textContent = text;
+}
+
+function toggleMqttSettings() {
+  document.getElementById('card-mqtt').classList.toggle('hidden');
+}
+
+function saveMqttConfig() {
+  cfg.channel = document.getElementById('cfg-channel').value.trim() || 'pixelclock_my_secret_2026';
+  cfg.url = document.getElementById('cfg-url').value.trim() || 'wss://broker.emqx.io:8084/mqtt';
+  cfg.user = document.getElementById('cfg-user').value.trim();
+  cfg.pass = document.getElementById('cfg-pass').value;
+  localStorage.setItem('pc_channel', cfg.channel);
+  localStorage.setItem('pc_url', cfg.url);
+  localStorage.setItem('pc_user', cfg.user);
+  localStorage.setItem('pc_pass', cfg.pass);
+  document.getElementById('card-mqtt').classList.add('hidden');
+  connectMqtt();
+}
+
+function connectMqtt() {
+  if (client) {
+    try { client.end(true); } catch (e) {}
+  }
+  setConnBadge('wait', '連線中...');
+  const opts = {
+    clientId: 'PCWeb-' + Math.random().toString(16).slice(2, 10),
+    clean: true,
+    reconnectPeriod: 3000
+  };
+  if (cfg.user) {
+    opts.username = cfg.user;
+    opts.password = cfg.pass;
+  }
+
+  client = mqtt.connect(cfg.url, opts);
+
+  client.on('connect', () => {
+    setConnBadge('ok', '雲端已連線（' + cfg.channel + '）');
+    client.subscribe(topic('status'));
+    client.subscribe(topic('canvas/data'));
+    client.subscribe(topic('emoji/data'));
+    client.publish(topic('cmd'), JSON.stringify({ sync: true }));
+    client.publish(topic('emoji/save'), JSON.stringify({ sync: true }));
+  });
+
+  client.on('reconnect', () => setConnBadge('wait', '重新連線中...'));
+  client.on('close', () => setConnBadge('err', '連線中斷'));
+  client.on('error', () => setConnBadge('err', '連線失敗，點此檢查設定'));
+
+  client.on('message', (t, payload) => {
+    try {
+      const data = JSON.parse(payload.toString());
+      if (t === topic('status')) {
+        renderState(data);
+      } else if (t === topic('canvas/data')) {
+        renderCanvasArray(data);
+      } else if (t === topic('emoji/data')) {
+        applyCustomEmojiList(data);
+      }
+    } catch (e) {}
+  });
+}
+
+function renderState(d) {
+  state.power = d.power;
+  state.autoCycle = d.autoCycle;
+  state.mode = d.mode;
+
+  document.getElementById('st-time').textContent = d.time;
+  document.getElementById('st-date').textContent = d.date;
+  document.getElementById('st-temp').textContent = Number(d.temp).toFixed(1) + ' °C';
+  document.getElementById('st-humi').textContent = '濕度 ' + Math.round(d.humidity) + '%';
+  document.getElementById('st-net').textContent = '裝置 IP: ' + d.ip + '  |  WiFi: ' + d.rssi + ' dBm';
+
+  const btnP = document.getElementById('btn-power');
+  btnP.textContent = d.power ? '開啟中' : '已關閉';
+  btnP.className = d.power ? 'power-on' : 'power-off';
+
+  document.getElementById('chk-auto').checked = d.autoCycle;
+  for (let i = 0; i < 9; i++) {
+    const el = document.getElementById('mode-' + i);
+    if (el) el.classList.toggle('active', d.mode === i);
+  }
+  document.getElementById('card-marquee').classList.toggle('hidden', d.mode !== 7);
+  document.getElementById('card-canvas').classList.toggle('hidden', d.mode !== 8);
+
+  document.getElementById('rng-cycle').value = d.cycleSec;
+  document.getElementById('val-cycle').textContent = d.cycleSec + ' 秒';
+  document.getElementById('rng-bright').value = d.brightness;
+  document.getElementById('val-bright').textContent = d.brightness;
+  if (Date.now() > colorDirtyUntil) {
+    const cDay = document.getElementById('col-day');
+    const cTime = document.getElementById('col-time');
+    const cWeather = document.getElementById('col-weather');
+    if (document.activeElement !== cDay && d.colorDay) cDay.value = d.colorDay.toLowerCase();
+    if (document.activeElement !== cTime && d.colorTime) cTime.value = d.colorTime.toLowerCase();
+    if (document.activeElement !== cWeather && d.colorWeather) cWeather.value = d.colorWeather.toLowerCase();
+  }
+
+  const mqInput = document.getElementById('inp-marquee');
+  if (d.marqueeText !== undefined && document.activeElement !== mqInput) {
+    mqInput.value = d.marqueeText;
+  }
+  const cMq = document.getElementById('col-marquee');
+  if (d.marqueeColor && document.activeElement !== cMq) cMq.value = d.marqueeColor.toLowerCase();
+  if (d.marqueeSpeed) {
+    document.getElementById('rng-mspeed').value = d.marqueeSpeed;
+    document.getElementById('val-mspeed').textContent = d.marqueeSpeed + ' ms';
+  }
+  const cityInput = document.getElementById('inp-city');
+  const citySel = document.getElementById('sel-city');
+  if (d.city !== undefined && document.activeElement !== cityInput && document.activeElement !== citySel) {
+    cityInput.value = d.city;
+    const opts = Array.from(citySel.options).map(o => o.value);
+    citySel.value = opts.includes(d.city) ? d.city : '__custom__';
+  }
+}
+
+function publishCmd(obj, msg = '已發送遠端指令') {
+  if (!client || !client.connected) {
+    showToast('尚未連上雲端');
+    return;
+  }
+  client.publish(topic('cmd'), JSON.stringify(obj));
+  showToast(msg);
+}
+
+function togglePower() {
+  publishCmd({ power: !state.power }, state.power ? '已關閉螢幕' : '已開啟螢幕');
+}
+function setAutoCycle(on) {
+  publishCmd({ autoCycle: on }, on ? '已開啟自動輪播' : '已固定目前畫面');
+}
+function setMode(m) {
+  publishCmd({ mode: m, autoCycle: false }, '已切換顯示模式');
+  if (m === 8) canvasAction('sync');
+}
+let colorDirtyUntil = 0;
+function markColorDirty() {
+  colorDirtyUntil = Date.now() + 8000;
+}
+function applyColors() {
+  colorDirtyUntil = Date.now() + 3000;
+  publishCmd({
+    colorDay: document.getElementById('col-day').value,
+    colorTime: document.getElementById('col-time').value,
+    colorWeather: document.getElementById('col-weather').value
+  }, '已套用顏色');
+}
+function resetVisual() {
+  colorDirtyUntil = 0;
+  publishCmd({ resetVisual: 1 }, '已回復預設亮度與顏色');
+}
+function addEmoji(em) {
+  const inp = document.getElementById('inp-msg');
+  inp.value += em;
+  inp.focus();
+}
+function encodeEmojis(str) {
+  return str
+    .replace(/🩵/g, '{9}')
+    .replace(/💗/g, '{A}')
+    .replace(/😽/g, '{B}');
+}
+function sendQuickMsg() {
+  const inp = document.getElementById('inp-msg');
+  const raw = inp.value.trim();
+  if (!raw) return;
+  const col = document.getElementById('col-msg').value;
+  publishCmd({ sendMsg: encodeEmojis(raw), msgColor: col, msgSec: 10 }, '訊息已發送（跑馬燈 10 秒）');
+  inp.value = '';
+}
+
+// 自訂 7x7 表情符號編輯器（預設：🩵 💗 😽）
+let customEmojis = [
+  { color: '#38BDF8', rows: [54, 127, 127, 127, 62, 28, 8] },
+  { color: '#FF57AB', rows: [54, 127, 127, 127, 62, 28, 8] },
+  { color: '#FACC15', rows: [65, 99, 127, 85, 127, 54, 28] }
+];
+let editSlot = 0;
+let editRows = [0, 0, 0, 0, 0, 0, 0];
+let editColor = '#38BDF8';
+let emDragging = false;
+let emDrawVal = 1;
+
+function renderEmojiEditor() {
+  document.getElementById('col-em-edit').value = editColor;
+  for (let s = 0; s < 3; s++) {
+    const tab = document.getElementById('em-tab-' + s);
+    if (tab) tab.classList.toggle('active', s === editSlot);
+  }
+  for (let r = 0; r < 7; r++) {
+    for (let c = 0; c < 7; c++) {
+      const cell = document.getElementById('em-c-' + r + '-' + c);
+      if (!cell) continue;
+      const on = (editRows[r] & (1 << (6 - c))) !== 0;
+      cell.style.background = on ? editColor : '#1e293b';
+    }
+  }
+}
+
+function initEmojiEditor() {
+  const grid = document.getElementById('em-grid');
+  grid.innerHTML = '';
+  for (let r = 0; r < 7; r++) {
+    for (let c = 0; c < 7; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'em-cell';
+      cell.id = 'em-c-' + r + '-' + c;
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      cell.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        emDragging = true;
+        const bit = 1 << (6 - c);
+        emDrawVal = (editRows[r] & bit) ? 0 : 1;
+        setEmBit(r, c, emDrawVal);
+      });
+      grid.appendChild(cell);
+    }
+  }
+  grid.addEventListener('pointermove', e => {
+    if (!emDragging) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (el && el.classList.contains('em-cell')) {
+      setEmBit(Number(el.dataset.r), Number(el.dataset.c), emDrawVal);
+    }
+  });
+  window.addEventListener('pointerup', () => { emDragging = false; });
+  selectEmojiSlot(0);
+}
+
+function setEmBit(r, c, val) {
+  const bit = 1 << (6 - c);
+  if (val) editRows[r] |= bit;
+  else editRows[r] &= ~bit;
+  const cell = document.getElementById('em-c-' + r + '-' + c);
+  if (cell) cell.style.background = val ? editColor : '#1e293b';
+}
+
+function selectEmojiSlot(s) {
+  editSlot = s;
+  editRows = [...customEmojis[s].rows];
+  editColor = customEmojis[s].color;
+  renderEmojiEditor();
+}
+
+function toggleEmojiEditor() {
+  document.getElementById('em-editor').classList.toggle('hidden');
+}
+
+function updateEmojiEditColor(c) {
+  editColor = c;
+  renderEmojiEditor();
+}
+
+function clearEmojiEditor() {
+  editRows = [0, 0, 0, 0, 0, 0, 0];
+  renderEmojiEditor();
+}
+
+function applyCustomEmojiList(list) {
+  if (!Array.isArray(list) || list.length < 3) return;
+  customEmojis = list.slice(0, 3);
+  selectEmojiSlot(editSlot);
+}
+
+function saveCustomEmoji() {
+  if (!client || !client.connected) { showToast('尚未連上雲端'); return; }
+  customEmojis[editSlot] = { color: editColor, rows: [...editRows] };
+  client.publish(topic('emoji/save'), JSON.stringify({ slot: editSlot, rows: editRows, color: editColor }));
+  showToast('自訂表情已儲存到時鐘！');
+}
+function applyMarquee() {
+  const txt = document.getElementById('inp-marquee').value;
+  const col = document.getElementById('col-marquee').value;
+  const spd = Number(document.getElementById('rng-mspeed').value);
+  publishCmd({ mode: 7, autoCycle: false, marqueeText: txt, marqueeColor: col, marqueeSpeed: spd }, '已更新跑馬燈');
+}
+function onCitySelect(val) {
+  const inp = document.getElementById('inp-city');
+  if (val === '__custom__') {
+    inp.value = '';
+    inp.focus();
+    return;
+  }
+  inp.value = val;
+  updateCity();
+}
+function updateCity() {
+  const c = document.getElementById('inp-city').value.trim();
+  if (!c) return;
+  publishCmd({ city: c, refreshWeather: 1 }, '正在更新 ' + c + ' 天氣...');
+}
+
+// 像素畫板
+let eraserOn = false;
+let isDrawing = false;
+let lastKey = '';
+function toggleEraser() {
+  eraserOn = !eraserOn;
+  document.getElementById('btn-eraser').classList.toggle('active', eraserOn);
+}
+function initCanvasGrid() {
+  const grid = document.getElementById('pixel-grid');
+  grid.innerHTML = '';
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 32; x++) {
+      const cell = document.createElement('div');
+      cell.className = 'px-cell';
+      cell.id = 'px-' + x + '-' + y;
+      cell.dataset.x = x;
+      cell.dataset.y = y;
+      cell.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        isDrawing = true;
+        lastKey = '';
+        paintCell(x, y);
+      });
+      grid.appendChild(cell);
+    }
+  }
+  grid.addEventListener('pointermove', e => {
+    if (!isDrawing) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (el && el.classList.contains('px-cell')) {
+      paintCell(Number(el.dataset.x), Number(el.dataset.y));
+    }
+  });
+  window.addEventListener('pointerup', () => { isDrawing = false; lastKey = ''; });
+}
+function paintCell(x, y) {
+  if (!client || !client.connected) return;
+  const col = eraserOn ? '#000000' : document.getElementById('col-brush').value;
+  const key = x + ',' + y + ',' + col;
+  if (key === lastKey) return;
+  lastKey = key;
+  const cell = document.getElementById('px-' + x + '-' + y);
+  if (cell) cell.style.background = (col === '#000000') ? '#111827' : col;
+  client.publish(topic('canvas/pixel'), JSON.stringify({ x, y, c: col }));
+}
+function renderCanvasArray(arr) {
+  for (let i = 0; i < arr.length && i < 256; i++) {
+    const x = i % 32, y = Math.floor(i / 32);
+    const cell = document.getElementById('px-' + x + '-' + y);
+    if (cell) cell.style.background = (arr[i] === '000000') ? '#111827' : ('#' + arr[i]);
+  }
+}
+function canvasAction(cmd) {
+  if (!client || !client.connected) {
+    showToast('尚未連上雲端');
+    return;
+  }
+  const col = document.getElementById('col-brush').value;
+  client.publish(topic('canvas/action'), JSON.stringify({ cmd, c: col }));
+  if (cmd !== 'sync') showToast('畫板已更新');
+}
+
+// 初始化表單與連線
+document.getElementById('cfg-channel').value = cfg.channel;
+document.getElementById('cfg-url').value = cfg.url;
+document.getElementById('cfg-user').value = cfg.user;
+document.getElementById('cfg-pass').value = cfg.pass;
+initCanvasGrid();
+initEmojiEditor();
+connectMqtt();
+</script>
+</body>
+</html>
