@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Pixel Clock 遠端遙控器 (MQTT)</title>
+<title>CitLali Pixel Clock</title>
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
   :root {
@@ -56,6 +56,8 @@
   .card-title { font-size: 0.9rem; font-weight: 600; color: var(--muted); letter-spacing: 0.5px; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .btn-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .btn-group-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .btn-group-5 button { padding: 8px 2px; font-size: 0.78rem; }
   .hidden { display: none !important; }
   button {
     border: 1px solid var(--card-border); background: #0f172a; color: var(--text);
@@ -144,7 +146,7 @@
 <body>
 <div class="container">
   <header>
-    <h1>🌐 Pixel Clock 遠端遙控器</h1>
+    <h1>😽 CitLali Pixel Clock 😽</h1>
     <div class="badge" onclick="toggleMqttSettings()">
       <span class="dot wait" id="conn-dot"></span>
       <span id="conn-text">正在連線雲端...</span>
@@ -332,6 +334,24 @@
       </label>
     </div>
     <button class="primary" onclick="applyColors()">套用顏色</button>
+    <hr class="divider">
+    <div class="card-title">✨ 文字動感效果（套用於時鐘／天氣／跑馬燈）</div>
+    <div class="btn-group-5">
+      <button id="tfx-0" class="active" onclick="setTextFx(0)">靜態</button>
+      <button id="tfx-1" onclick="setTextFx(1)">🌈彩虹</button>
+      <button id="tfx-2" onclick="setTextFx(2)">💓呼吸</button>
+      <button id="tfx-3" onclick="setTextFx(3)">🌊波浪</button>
+      <button id="tfx-4" onclick="setTextFx(4)">✨掃光</button>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:6px;">
+        <span>動感速度（1 慢 ～ 10 快）</span>
+        <span id="val-tfxspd">5</span>
+      </div>
+      <input type="range" id="rng-tfxspd" min="1" max="10" value="5"
+             oninput="document.getElementById('val-tfxspd').textContent=this.value"
+             onchange="publishCmd({textFxSpeed: Number(this.value)}, '已調整動感速度')">
+    </div>
   </div>
 
   <div class="card">
@@ -486,6 +506,19 @@ function renderState(d) {
     if (document.activeElement !== cWeather && d.colorWeather) cWeather.value = d.colorWeather.toLowerCase();
   }
 
+  if (d.textFx !== undefined) {
+    for (let i = 0; i < 5; i++) {
+      const el = document.getElementById('tfx-' + i);
+      if (el) el.classList.toggle('active', d.textFx === i);
+    }
+  }
+  if (d.textFxSpeed !== undefined) {
+    const elSpd = document.getElementById('rng-tfxspd');
+    if (document.activeElement !== elSpd) {
+      elSpd.value = d.textFxSpeed;
+      document.getElementById('val-tfxspd').textContent = d.textFxSpeed;
+    }
+  }
   const mqInput = document.getElementById('inp-marquee');
   if (d.marqueeText !== undefined && document.activeElement !== mqInput) {
     mqInput.value = d.marqueeText;
@@ -535,6 +568,9 @@ function applyColors() {
     colorTime: document.getElementById('col-time').value,
     colorWeather: document.getElementById('col-weather').value
   }, '已套用顏色');
+}
+function setTextFx(fx) {
+  publishCmd({ textFx: fx }, '已切換文字動感效果');
 }
 function resetVisual() {
   colorDirtyUntil = 0;
